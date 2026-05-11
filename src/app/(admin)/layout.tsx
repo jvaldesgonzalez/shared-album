@@ -20,14 +20,18 @@ export default async function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="border-b bg-white">
-        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link href="/dashboard" className="font-semibold text-lg">
+    <div className="min-h-screen flex flex-col bg-background">
+      <header className="border-b border-border bg-card">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+          <Link
+            href="/dashboard"
+            className="font-bold text-lg text-foreground tracking-tight"
+            style={{ fontFamily: "var(--font-playfair)" }}
+          >
             Shared Album
           </Link>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-zinc-500 hidden sm:inline">
+          <div className="flex items-center gap-4">
+            <span className="text-sm text-muted-foreground hidden sm:inline">
               {user.email}
             </span>
             <form
@@ -46,7 +50,7 @@ export default async function AdminLayout({
           </div>
         </div>
       </header>
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
         {children}
       </main>
     </div>

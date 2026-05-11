@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Camera, ImagePlus, X, Upload } from "lucide-react";
+import { Camera, ImagePlus, X, Upload, Images, RefreshCw, ChevronDown } from "lucide-react";
 import { Lightbox } from "@/components/lightbox";
 import type { Database } from "@/lib/database.types";
 
@@ -25,20 +24,14 @@ export function GuestAlbum({
   const [preview, setPreview] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [label, setLabel] = useState("");
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [shotListExpanded, setShotListExpanded] = useState(false);
   const supabase = createClient();
   const isOpen = album.status === "open";
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
-  const labelWrapperRef = useRef<HTMLDivElement>(null);
 
-  const filteredMissions = album.missions.filter((m) =>
-    m.toLowerCase().includes(label.toLowerCase())
-  );
-
-  const photoUrls = photos.map((photo) =>
-    supabase.storage.from("photos").getPublicUrl(photo.storage_path).data.publicUrl
+  const photoUrls = photos.map(
+    (photo) =>
+      supabase.storage.from("photos").getPublicUrl(photo.storage_path).data.publicUrl
   );
 
   const refreshPhotos = useCallback(async () => {
@@ -48,10 +41,7 @@ export function GuestAlbum({
       .eq("album_id", album.id)
       .eq("status", "approved")
       .order("created_at", { ascending: false });
-
-    if (data) {
-      setPhotos(data);
-    }
+    if (data) setPhotos(data);
   }, [supabase, album.id]);
 
   useEffect(() => {
@@ -59,43 +49,43 @@ export function GuestAlbum({
     return () => clearInterval(interval);
   }, [refreshPhotos]);
 
-  function handleFileSelect(file: File | undefined) {
-    if (!file) return;
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || file.size === 0) return;
     if (file.size > 10 * 1024 * 1024) {
       toast.error("File must be under 10MB");
       return;
     }
+
+    // Flip the UI to the preview screen IMMEDIATELY — even before the
+    // preview URL is ready. The conditional below renders off selectedFile,
+    // not preview, so the label input + submit button appear right away.
     setSelectedFile(file);
-    setPreview(URL.createObjectURL(file));
     setLabel("");
-    setShowSuggestions(false);
+
+    // Generate the blob URL for the <img> preview. Wrapped in try/catch
+    // because iOS can throw if the file is in an unusual state.
+    try {
+      const url = URL.createObjectURL(file);
+      setPreview(url);
+    } catch {
+      setPreview(null);
+    }
   }
 
   function clearPreview() {
+    if (preview) {
+      try {
+        URL.revokeObjectURL(preview);
+      } catch {}
+    }
     setPreview(null);
     setSelectedFile(null);
     setLabel("");
-    setShowSuggestions(false);
-    if (cameraInputRef.current) cameraInputRef.current.value = "";
-    if (galleryInputRef.current) galleryInputRef.current.value = "";
   }
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (
-        labelWrapperRef.current &&
-        !labelWrapperRef.current.contains(e.target as Node)
-      ) {
-        setShowSuggestions(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   async function handleUpload() {
     if (!selectedFile) return;
-
     setUploading(true);
     try {
       const ext = selectedFile.name.split(".").pop() || "jpg";
@@ -104,11 +94,7 @@ export function GuestAlbum({
 
       const { error: uploadError } = await supabase.storage
         .from("photos")
-        .upload(path, selectedFile, {
-          contentType: selectedFile.type,
-          upsert: false,
-        });
-
+        .upload(path, selectedFile, { contentType: selectedFile.type, upsert: false });
       if (uploadError) throw uploadError;
 
       const { error: dbError } = await supabase.from("photos").insert({
@@ -117,10 +103,9 @@ export function GuestAlbum({
         status: "pending",
         label: label.trim() || null,
       });
-
       if (dbError) throw dbError;
 
-      toast.success("Photo uploaded! It will appear after approval.");
+      toast.success("Photo uploaded! It'll appear after approval.");
       clearPreview();
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Upload failed");
@@ -130,209 +115,349 @@ export function GuestAlbum({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="text-center space-y-2">
-        <h1 className="text-2xl font-bold">{album.title}</h1>
-        <p className="text-zinc-600">{album.description}</p>
-        <Badge variant={isOpen ? "default" : "secondary"}>
-          {isOpen ? "Open" : "Closed"}
-        </Badge>
+    <>
+      {/*
+        File inputs live at the top of the tree, NEVER inside a conditional.
+        They stay mounted for the entire lifetime of this component, so the
+        change event handler is always attached. Labels below use htmlFor to
+        trigger them — the most robust pattern in all browsers including
+        Safari. Visually hidden via the standard accessibility pattern (not
+        display:none, which can prevent the picker from opening).
+      */}
+      <input
+        id="guest-camera-input"
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFileSelect}
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0,0,0,0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      />
+      <input
+        id="guest-gallery-input"
+        type="file"
+        accept="image/*"
+        onChange={handleFileSelect}
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0,0,0,0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      />
+
+      <div className="space-y-5 pb-10">
+      {/* Header */}
+      <div className="text-center space-y-2 pt-2">
+        <h1
+          className="text-3xl font-bold text-foreground tracking-tight"
+          style={{ fontFamily: "var(--font-playfair)" }}
+        >
+          {album.title}
+        </h1>
+        {album.description && (
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {album.description}
+          </p>
+        )}
+        <div className="pt-1">
+          <Badge variant={isOpen ? "default" : "secondary"}>
+            {isOpen ? "Open for photos" : "Closed"}
+          </Badge>
+        </div>
       </div>
 
-      {album.missions.length > 0 && (
-        <div className="bg-white border rounded-lg p-4">
-          <h2 className="font-semibold mb-3 text-sm uppercase tracking-wide text-zinc-500">
-            Photo Missions
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            {album.missions.map((mission, i) => (
-              <span
-                key={i}
-                className="inline-flex items-center px-3 py-1.5 rounded-full bg-zinc-100 text-zinc-700 text-sm font-medium"
-              >
-                {mission}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
+      {/* Upload section */}
       {isOpen && (
-        <div className="bg-white border rounded-lg p-4 space-y-4">
-          <h2 className="font-semibold">Share a Photo</h2>
+        <div className="bg-card border border-border rounded-xl overflow-hidden">
+          <div
+            className="border-b border-border"
+            style={{ padding: "20px 16px 16px" }}
+          >
+            <p className="font-medium text-foreground text-sm">Share a photo</p>
+          </div>
 
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => handleFileSelect(e.target.files?.[0])}
-            className="hidden"
-          />
-          <input
-            ref={galleryInputRef}
-            type="file"
-            accept="image/*"
-            onChange={(e) => handleFileSelect(e.target.files?.[0])}
-            className="hidden"
-          />
-
-          {!preview ? (
-            <div className="space-y-2">
-              <Button
-                className="w-full h-14 text-base gap-2"
-                onClick={() => cameraInputRef.current?.click()}
+          {!selectedFile ? (
+            <div className="p-4 space-y-2">
+              {/*
+                Labels with htmlFor trigger the top-level file inputs.
+                Browsers handle label→input activation natively, so it works
+                in every browser regardless of how the input is hidden, and
+                doesn't depend on React's synthetic event system.
+              */}
+              <label
+                htmlFor="guest-camera-input"
+                className="flex items-center justify-center gap-2.5 w-full bg-primary text-primary-foreground rounded-lg font-medium text-base cursor-pointer select-none"
+                style={{ minHeight: "56px", touchAction: "manipulation" }}
               >
-                <Camera className="h-5 w-5" />
+                <Camera className="h-5 w-5 shrink-0" />
                 Take a Photo
-              </Button>
-              <Button
-                variant="outline"
-                className="w-full h-10 text-sm gap-2"
-                onClick={() => galleryInputRef.current?.click()}
+              </label>
+
+              <label
+                htmlFor="guest-gallery-input"
+                className="flex items-center justify-center gap-2.5 w-full bg-secondary text-secondary-foreground border border-border rounded-lg font-medium text-sm cursor-pointer select-none"
+                style={{ minHeight: "48px", touchAction: "manipulation" }}
               >
-                <ImagePlus className="h-4 w-4" />
+                <ImagePlus className="h-4 w-4 shrink-0" />
                 Choose from Gallery
-              </Button>
+              </label>
+
+              <p className="text-xs text-muted-foreground text-center pt-1">
+                Max 10MB · Photos are reviewed before appearing
+              </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="relative aspect-video bg-zinc-100 rounded-lg overflow-hidden">
-                <img
-                  src={preview}
-                  alt="Preview"
-                  className="w-full h-full object-contain"
-                />
+            <div className="p-4 space-y-4">
+              {/* Preview */}
+              <div
+                className="relative bg-muted rounded-lg overflow-hidden flex items-center justify-center"
+                style={{ aspectRatio: "4 / 3" }}
+              >
+                {preview ? (
+                  <img
+                    src={preview}
+                    alt="Preview"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <div className="text-muted-foreground text-sm flex flex-col items-center gap-2">
+                    <ImagePlus className="h-6 w-6" />
+                    <span>Photo ready</span>
+                    <span className="text-xs">{(selectedFile.size / 1024 / 1024).toFixed(1)} MB</span>
+                  </div>
+                )}
                 <button
+                  type="button"
                   onClick={clearPreview}
-                  className="absolute top-2 right-2 h-8 w-8 bg-black/50 hover:bg-black/70 rounded-full flex items-center justify-center text-white"
+                  className="absolute top-2 right-2 h-10 w-10 bg-black/60 rounded-full flex items-center justify-center text-white"
+                  style={{ touchAction: "manipulation" }}
+                  aria-label="Remove photo"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="space-y-2" ref={labelWrapperRef}>
-                <label className="text-sm font-medium text-zinc-700">
-                  Add a label (optional)
+              {/* Label */}
+              <div>
+                <label
+                  htmlFor="photo-label"
+                  className="block text-sm font-medium text-foreground mb-2"
+                >
+                  Label{" "}
+                  <span className="text-muted-foreground font-normal">(optional)</span>
                 </label>
-                <div className="relative">
-                  <Input
-                    placeholder="What's happening in this photo?"
-                    value={label}
-                    onChange={(e) => {
-                      setLabel(e.target.value);
-                      setShowSuggestions(true);
-                    }}
-                    onFocus={() => setShowSuggestions(true)}
-                    maxLength={100}
-                  />
-                  {showSuggestions && album.missions.length > 0 && (
-                    <div className="absolute z-10 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-48 overflow-auto">
-                      {filteredMissions.length > 0 ? (
-                        filteredMissions.map((mission, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="w-full text-left px-3 py-2.5 text-sm hover:bg-zinc-50 transition-colors border-b border-zinc-100 last:border-0"
-                            onClick={() => {
-                              setLabel(mission);
-                              setShowSuggestions(false);
-                            }}
-                          >
-                            {mission}
-                          </button>
-                        ))
-                      ) : label ? (
-                        <div className="px-3 py-2.5 text-sm text-zinc-400">
-                          No matching missions
-                        </div>
-                      ) : (
-                        album.missions.map((mission, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="w-full text-left px-3 py-2.5 text-sm hover:bg-zinc-50 transition-colors border-b border-zinc-100 last:border-0"
-                            onClick={() => {
-                              setLabel(mission);
-                              setShowSuggestions(false);
-                            }}
-                          >
-                            {mission}
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-                {album.missions.length > 0 && (
-                  <p className="text-xs text-zinc-400">
-                    Type to search missions, or enter your own
-                  </p>
-                )}
+                <Input
+                  id="photo-label"
+                  placeholder="What's happening in this photo?"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  maxLength={100}
+                  className="h-11 text-base"
+                />
               </div>
 
-              <Button
-                className="w-full h-12 text-base gap-2"
+              {/* Shot list chips — tappable, replaces dropdown */}
+              {album.missions.length > 0 && (
+                <div>
+                  <p className="text-xs text-muted-foreground mb-2">
+                    Or pick from the shot list:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {album.missions.map((mission, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setLabel(label === mission ? "" : mission)}
+                        className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors text-left max-w-full ${
+                          label === mission
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-foreground"
+                        }`}
+                        style={{
+                          touchAction: "manipulation",
+                          minHeight: "36px",
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {mission}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Upload */}
+              <button
+                type="button"
                 disabled={uploading}
                 onClick={handleUpload}
+                className="flex items-center justify-center gap-2 w-full bg-primary text-primary-foreground rounded-lg font-medium text-base disabled:opacity-60"
+                style={{ minHeight: "52px", touchAction: "manipulation" }}
               >
-                <Upload className="h-5 w-5" />
-                {uploading ? "Uploading..." : "Upload Photo"}
-              </Button>
+                <Upload className="h-5 w-5 shrink-0" />
+                {uploading ? "Uploading…" : "Upload Photo"}
+              </button>
             </div>
-          )}
-
-          {!preview && (
-            <p className="text-xs text-zinc-400 text-center">
-              Max 10MB. Photos will be reviewed before appearing.
-            </p>
           )}
         </div>
       )}
 
+      {/* Shot list overview — capped & tap-to-expand so gallery stays visible */}
+      {!selectedFile && album.missions.length > 0 && (() => {
+        const shouldCap = album.missions.length > 6;
+        const isCollapsed = shouldCap && !shotListExpanded;
+        return (
+          <div
+            className="bg-card border border-border rounded-xl p-4"
+            onClick={() => shouldCap && setShotListExpanded((v) => !v)}
+            role={shouldCap ? "button" : undefined}
+            tabIndex={shouldCap ? 0 : undefined}
+            onKeyDown={(e) => {
+              if (shouldCap && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                setShotListExpanded((v) => !v);
+              }
+            }}
+            style={{
+              cursor: shouldCap ? "pointer" : undefined,
+              touchAction: "manipulation",
+              WebkitTapHighlightColor: "rgba(0,0,0,0.04)",
+            }}
+            aria-expanded={shouldCap ? shotListExpanded : undefined}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">
+                Shot list
+              </p>
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span>{album.missions.length}</span>
+                {shouldCap && (
+                  <ChevronDown
+                    className="h-3.5 w-3.5 transition-transform"
+                    style={{
+                      transform: shotListExpanded ? "rotate(180deg)" : "none",
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+            <div
+              className="flex flex-wrap gap-2 transition-[max-height] duration-300 ease-out overflow-hidden"
+              style={{
+                maxHeight: isCollapsed ? "144px" : "9999px",
+                maskImage: isCollapsed
+                  ? "linear-gradient(to bottom, black calc(100% - 28px), transparent)"
+                  : undefined,
+                WebkitMaskImage: isCollapsed
+                  ? "linear-gradient(to bottom, black calc(100% - 28px), transparent)"
+                  : undefined,
+              }}
+            >
+              {album.missions.map((mission, i) => (
+                <span
+                  key={i}
+                  className="px-3 py-1.5 rounded-full bg-muted text-foreground text-sm font-medium max-w-full h-fit"
+                  style={{ overflowWrap: "anywhere" }}
+                >
+                  {mission}
+                </span>
+              ))}
+            </div>
+            {shouldCap && (
+              <p className="text-xs text-muted-foreground mt-3 text-center">
+                {shotListExpanded ? "Tap to collapse" : "Tap to see all"}
+              </p>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Gallery */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold">Gallery</h2>
+          <p className="font-medium text-foreground text-sm">
+            Gallery
+            {photos.length > 0 && (
+              <span className="ml-1.5 text-muted-foreground font-normal">
+                · {photos.length}
+              </span>
+            )}
+          </p>
           <button
+            type="button"
             onClick={refreshPhotos}
-            className="text-sm text-zinc-500 hover:text-zinc-900"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground -mr-2 px-3"
+            style={{ minHeight: "44px", touchAction: "manipulation" }}
           >
+            <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </button>
         </div>
 
         {photos.length === 0 ? (
-          <div className="text-center py-12 text-zinc-400 bg-white border rounded-lg">
-            <p>No photos yet.</p>
-            {isOpen && <p className="text-sm mt-1">Be the first to upload!</p>}
+          <div className="flex flex-col items-center justify-center py-14 bg-card border border-border rounded-xl gap-3 text-muted-foreground">
+            <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center">
+              <Images className="h-5 w-5" />
+            </div>
+            <p className="text-sm">No photos yet.</p>
+            {isOpen && <p className="text-xs">Be the first to upload!</p>}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          /*
+            Simplest reliable iOS pattern: onClick goes directly on the
+            <img> element. iOS Safari always treats <img> as interactive
+            when it has a click handler — no role hacks, no overlay buttons.
+            -webkit-tap-highlight-color gives a brief flash on tap so the
+            user gets feedback the touch registered.
+          */
+          <div className="grid grid-cols-2 gap-1.5">
             {photos.map((photo, index) => {
               const {
                 data: { publicUrl },
-              } = supabase.storage
-                .from("photos")
-                .getPublicUrl(photo.storage_path);
+              } = supabase.storage.from("photos").getPublicUrl(photo.storage_path);
 
               return (
-                <button
+                <div
                   key={photo.id}
-                  onClick={() => setLightboxIndex(index)}
-                  className="relative aspect-square bg-zinc-100 rounded-lg overflow-hidden text-left"
+                  className="relative bg-muted rounded-lg overflow-hidden"
+                  style={{ aspectRatio: "1 / 1" }}
                 >
                   <img
                     src={publicUrl}
-                    alt={photo.label || ""}
-                    className="w-full h-full object-cover"
+                    alt={photo.label || `Photo ${index + 1}`}
+                    onClick={() => setLightboxIndex(index)}
+                    className="absolute inset-0 w-full h-full object-cover"
                     loading="lazy"
+                    draggable={false}
+                    style={{
+                      cursor: "pointer",
+                      touchAction: "manipulation",
+                      WebkitTapHighlightColor: "rgba(0,0,0,0.15)",
+                    }}
                   />
                   {photo.label && (
-                    <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-2 py-1">
-                      <p className="text-white text-xs truncate">{photo.label}</p>
+                    <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent px-2 pt-6 pb-1.5 pointer-events-none">
+                      <p className="text-white text-xs truncate text-left">
+                        {photo.label}
+                      </p>
                     </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -344,7 +469,9 @@ export function GuestAlbum({
             alt={photos[lightboxIndex]?.label || ""}
             onClose={() => setLightboxIndex(null)}
             onPrev={
-              lightboxIndex > 0 ? () => setLightboxIndex(lightboxIndex - 1) : undefined
+              lightboxIndex > 0
+                ? () => setLightboxIndex(lightboxIndex - 1)
+                : undefined
             }
             onNext={
               lightboxIndex < photos.length - 1
@@ -356,6 +483,7 @@ export function GuestAlbum({
           />
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

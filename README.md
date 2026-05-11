@@ -50,9 +50,12 @@ This creates:
 Your `.env.local` should already have your Supabase credentials:
 
 ```bash
+NEXT_PUBLIC_BASE_URL=http://localhost:3000
 NEXT_PUBLIC_SUPABASE_URL=https://omzlepudchepuwindwew.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_mQcv_auCmBGdCNUZIJ3QYQ_tkdKjabr
 ```
+
+**For production**, change `NEXT_PUBLIC_BASE_URL` to your deployed domain (e.g. `https://shared-album.vercel.app`).
 
 ### 5. Run the dev server
 

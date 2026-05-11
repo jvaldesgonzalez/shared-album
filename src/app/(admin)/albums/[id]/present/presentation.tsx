@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Database } from "@/lib/database.types";
 
 type Album = Database["public"]["Tables"]["albums"]["Row"];
@@ -118,15 +119,15 @@ export function Presentation({
 
         <button
           onClick={goPrev}
-          className="absolute left-4 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-full text-white text-2xl transition-colors"
+          className="absolute left-4 top-1/2 -translate-y-1/2 w-14 h-14 flex items-center justify-center bg-white hover:bg-white/90 rounded-full text-zinc-900 shadow-lg transition-all hover:scale-105"
         >
-          ←
+          <ChevronLeft className="h-7 w-7" />
         </button>
         <button
           onClick={goNext}
-          className="absolute right-4 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-full text-white text-2xl transition-colors"
+          className="absolute right-4 top-1/2 -translate-y-1/2 w-14 h-14 flex items-center justify-center bg-white hover:bg-white/90 rounded-full text-zinc-900 shadow-lg transition-all hover:scale-105"
         >
-          →
+          <ChevronRight className="h-7 w-7" />
         </button>
       </div>
 
